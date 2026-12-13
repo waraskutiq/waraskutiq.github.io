@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Waras.Kutiq</title>
+  <meta name="theme-color" content="#C8102E">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Waras.Kutiq">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <style>
+    html, body { margin: 0; height: 100%; background: #fff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+    #sistema { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+    #inicio { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; background: #fff; color: #444; z-index: 3; transition: opacity .3s; }
+    #inicio img { width: 6.5rem; height: 6.5rem; }
+    #inicio.fuera { opacity: 0; pointer-events: none; }
+    #inicio a { color: #C8102E; font-size: .95rem; display: none; }
+    #instalar, #ayudaIos { position: fixed; z-index: 4; background: #C8102E; color: #fff; border: 0; border-radius: 2rem; padding: .45rem 1rem; font-size: .85rem; box-shadow: 0 2px 8px rgba(0,0,0,.3); display: none; }
+    #instalar { right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom)); }
+    #ayudaIos { left: .75rem; right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom)); border-radius: .7rem; text-align: center; line-height: 1.35; }
+    @media (prefers-reduced-motion: reduce) { #inicio { transition: none; } }
+  </style>
+</head>
+<body>
+
+<div id="inicio">
+  <img src="icons/icon-192.png" alt="Waras Kuti'q">
+  <div>Cargando WARAS KUTI'Q...</div>
+  <a id="abrirDirecto" href="#" rel="noopener">¿Tarda mucho? Abrir el sistema directamente</a>
+</div>
+<iframe id="sistema" title="WARAS KUTI'Q" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+<button id="instalar" type="button" hidden>Instalar la aplicación</button>
+<div id="ayudaIos" hidden>Para instalarla en el iPhone: toque <strong>Compartir</strong> y luego <strong>Añadir a pantalla de inicio</strong>. Toque aquí para cerrar este aviso.</div>
+
+<!-- ============================ CONFIGURACIÓN ============================ -->
+<script>
+  // 1) Pegue aquí la dirección de su aplicación web de Apps Script (termina en /exec).
+  const URL_SISTEMA = 'PEGUE_AQUI_LA_URL_DE_SU_APLICACION_WEB';
+  // 2) App ID de OneSignal (no es secreto).
+  const ONESIGNAL_APP_ID = 'd7395291-6c63-4931-90b4-00ee7c350c4d';
+</script>
+<!-- ======================================================================= -->
+
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  const $ = id => document.getElementById(id);
+  const instalada = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  let permisoNotif = false, cargado = false;
+
+  /* ---- Notificaciones (OneSignal). Cada persona se identifica con un código anónimo que entrega el sistema al iniciar sesión. ---- */
+  OneSignalDeferred.push(async function (OneSignal) {
+    try {
+      await OneSignal.init({ appId: ONESIGNAL_APP_ID, allowLocalhostAsSecureOrigin: false });
+      permisoNotif = !!OneSignal.Notifications.permission;
+    } catch (e) { console.warn('OneSignal no se pudo iniciar:', e); }
+    cargarSistema();
+  });
+  // Si OneSignal tarda o está bloqueado, el sistema carga igual.
+  setTimeout(cargarSistema, 4000);
+
+  function cargarSistema() {
+    if (cargado) return;
+    cargado = true;
+    if (!/^https:\/\/script\.google\.com\//.test(URL_SISTEMA)) {
+      $('inicio').querySelector('div').textContent = 'Falta configurar la dirección del sistema (URL_SISTEMA en index.html).';
+      return;
+    }
+    const sep = URL_SISTEMA.indexOf('?') >= 0 ? '&' : '?';
+    const url = URL_SISTEMA + sep + 'pwa=' + (instalada() ? '1' : '0') + '&notif=' + (permisoNotif ? '1' : '0');
+    $('abrirDirecto').href = URL_SISTEMA;
+    $('sistema').addEventListener('load', () => $('inicio').classList.add('fuera'));
+    $('sistema').src = url;
+    setTimeout(() => { if (!$('inicio').classList.contains('fuera')) $('abrirDirecto').style.display = 'block'; }, 8000);
+    setTimeout(() => $('inicio').classList.add('fuera'), 15000);
+  }
+
+  /* ---- Mensajes del sistema: iniciar y cerrar sesión (la página de Apps Script va dentro de otro marco de Google, por eso se acepta *.googleusercontent.com) ---- */
+  window.addEventListener('message', e => {
+    if (!/^https:\/\/([\w-]+\.)*(googleusercontent\.com|google\.com)$/.test(e.origin)) return;
+    const d = e.data || {};
+    if (d.tipo === 'wk-login' && /^[0-9a-f]{32}$/.test(String(d.notifId))) {
+      OneSignalDeferred.push(async function (OneSignal) {
+        try { await OneSignal.login(d.notifId); if (!OneSignal.Notifications.permission) await OneSignal.Slidedown.promptPush(); } catch (err) { console.warn(err); }
+      });
+    } else if (d.tipo === 'wk-logout') {
+      OneSignalDeferred.push(async function (OneSignal) { try { await OneSignal.logout(); } catch (err) { console.warn(err); } });
+    }
+  });
+
+  /* ---- Instalación ---- */
+  let evInstalar = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); evInstalar = e; if (!instalada()) $('instalar').style.display = 'block'; });
+  $('instalar').addEventListener('click', async () => { if (!evInstalar) return; $('instalar').style.display = 'none'; evInstalar.prompt(); evInstalar = null; });
+  window.addEventListener('appinstalled', () => { $('instalar').style.display = 'none'; });
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !instalada() && !sessionStorage.getItem('ayudaIos')) {
+    $('ayudaIos').style.display = 'block';
+    $('ayudaIos').addEventListener('click', () => { $('ayudaIos').style.display = 'none'; try { sessionStorage.setItem('ayudaIos', '1'); } catch (e) {} });
+  }
+</script>
+</body>
+</html>
